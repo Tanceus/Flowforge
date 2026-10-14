@@ -1,0 +1,185 @@
+"""HTTP node safety and failure behavior."""
+
+import socket
+import uuid
+
+import httpx
+import pytest
+
+from app.engine.nodes import NodeError, assert_safe_url
+from tests.conftest import auth
+from tests.test_engine import _run, _save
+from tests.test_workflows import _node
+
+
+class _FakeResponse:
+    def __init__(self, status_code, body, content_type="application/json", chunks=None):
+        self.status_code = status_code
+        self.headers = {"content-type": content_type}
+        self._chunks = chunks if chunks is not None else [body if isinstance(body, bytes) else body.encode()]
+
+    def iter_bytes(self):
+        yield from self._chunks
+
+    def __enter__(self):
+        return self
+
+    def __exit__(self, *_args):
+        return False
+
+
+class _FakeClient:
+    response = _FakeResponse(200, b'{"ok": true}')
+    calls = []
+
+    def __init__(self, *args, **kwargs):
+        self.kwargs = kwargs
+
+    def __enter__(self):
+        return self
+
+    def __exit__(self, *_args):
+        return False
+
+    def stream(self, method, url, headers=None, json=None):
+        _FakeClient.calls.append({"method": method, "url": url, "headers": headers, "json": json, "timeout": self.kwargs.get("timeout")})
+        response = _FakeClient.response
+        if isinstance(response, Exception):
+            raise response
+        return response
+
+
+@pytest.fixture
+def public_dns(monkeypatch):
+    def fake_getaddrinfo(host, port, *args, **kwargs):
+        return [(socket.AF_INET, socket.SOCK_STREAM, 6, "", ("93.184.216.34", port or 80))]
+
+    monkeypatch.setattr(socket, "getaddrinfo", fake_getaddrinfo)
+
+
+@pytest.fixture
+def fake_http(monkeypatch, public_dns):
+    _FakeClient.calls = []
+    _FakeClient.response = _FakeResponse(200, b'{"ok": true}')
+    monkeypatch.setattr(httpx, "Client", _FakeClient)
+    return _FakeClient
+
+
+def test_http_get_success(client, user_a, fake_http):
+    workflow = _save(client, user_a, _http_graph())
+    execution = _run(client, user_a, workflow["id"], {"id": "42"})
+    assert execution["status"] == "success"
+    assert execution["output_data"] == {"status_code": 200, "body": {"ok": True}}
+    call = fake_http.calls[0]
+    assert call["method"] == "GET"
+    assert call["url"] == "https://example.com/orders/42"
+    assert call["headers"]["X-Request-Id"] == "42"
+
+
+def test_http_post_sends_json_body(client, user_a, fake_http):
+    nodes, edges = _http_graph(method="POST", body={"order": "{{id}}"})
+    workflow = _save(client, user_a, (nodes, edges))
+    execution = _run(client, user_a, workflow["id"], {"id": "7"})
+    assert execution["status"] == "success"
+    assert fake_http.calls[0]["json"] == {"order": "7"}
+
+
+def test_http_non_2xx_fails_the_workflow_and_stops(client, user_a, fake_http):
+    fake_http.response = _FakeResponse(502, b'{"error": "bad gateway"}')
+    nodes, edges = _http_graph(with_response=True)
+    workflow = _save(client, user_a, (nodes, edges))
+    execution = _run(client, user_a, workflow["id"], {"id": "1"})
+    assert execution["status"] == "failed"
+    assert "502" in execution["error"]
+    assert [row["node_name"] for row in execution["node_executions"]] == ["Webhook", "Call API"]
+    assert execution["node_executions"][-1]["status"] == "failed"
+
+
+def test_http_timeout_is_stored(client, user_a, fake_http):
+    fake_http.response = httpx.TimeoutException("timed out")
+    workflow = _save(client, user_a, _http_graph())
+    execution = _run(client, user_a, workflow["id"], {"id": "1"})
+    assert execution["status"] == "failed"
+    assert execution["error"] == "HTTP request timed out"
+
+
+def test_http_response_too_large(client, user_a, fake_http):
+    fake_http.response = _FakeResponse(200, b"", chunks=[b"x" * 600_000, b"y" * 600_000])
+    workflow = _save(client, user_a, _http_graph())
+    execution = _run(client, user_a, workflow["id"], {"id": "1"})
+    assert execution["status"] == "failed"
+    assert "1MB" in execution["error"]
+
+
+def test_http_blocks_localhost(client, user_a):
+    workflow = _save(client, user_a, _http_graph(url="http://localhost/secret"))
+    execution = _run(client, user_a, workflow["id"], {})
+    assert execution["status"] == "failed"
+    assert "not allowed" in execution["error"]
+
+
+def test_http_blocks_loopback_ip():
+    with pytest.raises(NodeError, match="blocked"):
+        assert_safe_url("http://127.0.0.1/admin")
+
+
+def test_http_blocks_private_ip():
+    with pytest.raises(NodeError, match="blocked"):
+        assert_safe_url("http://10.1.2.3/admin")
+
+
+def test_http_blocks_metadata_address():
+    with pytest.raises(NodeError, match="blocked"):
+        assert_safe_url("http://169.254.169.254/latest/meta-data")
+
+
+def test_http_blocks_private_dns(monkeypatch):
+    def fake_getaddrinfo(host, port, *args, **kwargs):
+        return [(socket.AF_INET, socket.SOCK_STREAM, 6, "", ("192.168.1.20", port or 80))]
+
+    monkeypatch.setattr(socket, "getaddrinfo", fake_getaddrinfo)
+    with pytest.raises(NodeError, match="blocked"):
+        assert_safe_url("http://evil.example/internal")
+
+
+def test_http_blocks_file_scheme():
+    with pytest.raises(NodeError, match="http and https"):
+        assert_safe_url("file:///etc/passwd")
+
+
+def test_http_rejects_bad_method(client, user_a):
+    workflow = _save(client, user_a, _http_graph(method="TRACE"))
+    execution = _run(client, user_a, workflow["id"], {})
+    assert execution["status"] == "failed"
+    assert "method" in execution["error"].lower()
+
+
+def test_redirects_are_not_followed(client, user_a, fake_http):
+    fake_http.response = _FakeResponse(302, b"")
+    workflow = _save(client, user_a, _http_graph())
+    execution = _run(client, user_a, workflow["id"], {"id": "1"})
+    assert execution["status"] == "failed"
+    assert "302" in execution["error"]
+    assert fake_http.calls[0]["timeout"] == 5
+
+
+def _http_graph(method="GET", url="https://example.com/orders/{{id}}", body=None, with_response=False):
+    webhook = str(uuid.uuid4())
+    http_node = str(uuid.uuid4())
+    config = {
+        "method": method,
+        "url": url,
+        "headers": [{"key": "X-Request-Id", "value": "{{id}}"}],
+        "body": body,
+        "timeout_seconds": 5,
+    }
+    nodes = [
+        _node(webhook, "webhook", "Webhook"),
+        _node(http_node, "http_request", "Call API", config, y=120),
+    ]
+    edges = [{"source_node_id": webhook, "target_node_id": http_node, "source_handle": ""}]
+    if with_response:
+        response = str(uuid.uuid4())
+        nodes.append(_node(response, "response", "Done", y=240))
+        edges.append({"source_node_id": http_node, "target_node_id": response, "source_handle": ""})
+    return nodes, edges
