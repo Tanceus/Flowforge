@@ -1,4 +1,4 @@
-import { Navigate, Route, Routes, useLocation } from "react-router-dom";
+import { Navigate, Route, Routes, useLocation } from "react-router";
 import { getToken } from "./api";
 import Dashboard from "./pages/Dashboard";
 import Editor from "./pages/Editor";
