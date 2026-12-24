@@ -10,7 +10,7 @@ import {
   useNodesState,
 } from "@xyflow/react";
 import "@xyflow/react/dist/style.css";
-import { api, clearSession, currentUser, uid } from "../api";
+import { api, currentUser, uid } from "../api";
 import ConfigPanel from "../components/ConfigPanel";
 import FlowNode, { DEFAULT_CONFIG, NODE_LABELS } from "../components/FlowNode";
 import { Brand } from "./Login";
@@ -41,15 +41,8 @@ export default function Editor() {
         setNodes(workflow.nodes.map(toFlowNode));
         setEdges(workflow.edges.map(toFlowEdge));
       })
-      .catch((err) => {
-        if (err.message === "Not authenticated" || err.message === "Invalid token") {
-          clearSession();
-          navigate("/login");
-          return;
-        }
-        setError(err.message);
-      });
-  }, [id, navigate, setEdges, setNodes]);
+      .catch((err) => setError(err.message));
+  }, [id, setEdges, setNodes]);
 
   const onConnect = useCallback((connection) => {
     setEdges((current) => addEdge({ ...connection, id: uid() }, current));

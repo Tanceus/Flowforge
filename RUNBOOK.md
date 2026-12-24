@@ -74,15 +74,13 @@ API, from `backend/` with `backend/.env` present:
 uvicorn app.main:app --reload --port 8000
 ```
 
-Port 8000 was already in use while this runbook was checked, so that process was not started. The API that was checked is the Compose backend on port 8001.
-
 UI, from `frontend/`. The Vite proxy targets port 8000, which matches the command above:
 
 ```powershell
 npm run dev
 ```
 
-Open `http://localhost:5173`. The Vite dev server was not checked. The browser pass used the Docker frontend at `http://localhost:18080` instead of the Vite dev server.
+Open `http://localhost:5173`.
 
 ## Docker commands
 
@@ -146,9 +144,10 @@ tests/test_workflows.py: 17
 
 The suite uses a temporary SQLite database and fakeredis. It does not touch the Compose Postgres volume.
 
-Frontend build, from `frontend/`:
+Frontend tests and build, from `frontend/`:
 
 ```powershell
+npm test
 npm run build
 ```
 

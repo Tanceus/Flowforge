@@ -1,5 +1,6 @@
-import { Navigate, Route, Routes, useLocation } from "react-router";
-import { getToken } from "./api";
+import { useEffect } from "react";
+import { Navigate, Route, Routes, useLocation, useNavigate } from "react-router";
+import { getToken, onSessionExpired } from "./api";
 import Dashboard from "./pages/Dashboard";
 import Editor from "./pages/Editor";
 import ExecutionDetail from "./pages/ExecutionDetail";
@@ -16,6 +17,12 @@ function RequireAuth({ children }) {
 }
 
 export default function App() {
+  const navigate = useNavigate();
+
+  useEffect(() => {
+    onSessionExpired(() => navigate("/login", { replace: true }));
+  }, [navigate]);
+
   return (
     <Routes>
       <Route path="/login" element={<Login />} />

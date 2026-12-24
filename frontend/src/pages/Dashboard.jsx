@@ -38,8 +38,13 @@ export default function Dashboard() {
 
   async function remove(workflow) {
     if (!window.confirm(`Delete "${workflow.name}"? Execution history for this workflow will be removed.`)) return;
-    await api(`/workflows/${workflow.id}`, { method: "DELETE" });
-    await load();
+    setError("");
+    try {
+      await api(`/workflows/${workflow.id}`, { method: "DELETE" });
+      await load();
+    } catch (err) {
+      setError(err.message);
+    }
   }
 
   return (
