@@ -156,6 +156,27 @@ def test_transform_template_and_remove(client, user_a):
     assert execution["output_data"] == {"amount": 7, "label": "Order 7"}
 
 
+def _fan_out(*targets):
+    webhook = str(uuid.uuid4())
+    nodes, edges = [_node(webhook, "webhook", "Webhook")], []
+    for name, node_type in targets:
+        target = str(uuid.uuid4())
+        config = {"mappings": [{"op": "set", "field": "leaf", "value": name}]} if node_type == "transform" else {}
+        nodes.append(_node(target, node_type, name, config))
+        edges.append({"source_node_id": webhook, "target_node_id": target, "source_handle": ""})
+    return nodes, edges
+
+
+def test_output_without_a_response_is_the_last_leaf(client, user_a):
+    workflow = _save(client, user_a, _fan_out(("first", "transform"), ("last", "transform")))
+    assert _run(client, user_a, workflow["id"], {})["output_data"] == {"leaf": "last"}
+
+
+def test_response_output_wins_over_a_later_leaf(client, user_a):
+    workflow = _save(client, user_a, _fan_out(("answer", "response"), ("last", "transform")))
+    assert _run(client, user_a, workflow["id"], {"n": 1})["output_data"] == {"n": 1}
+
+
 def test_delay_zero_passes_data_through(client, user_a):
     webhook = str(uuid.uuid4())
     delay = str(uuid.uuid4())

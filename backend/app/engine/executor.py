@@ -130,7 +130,7 @@ def _walk(db: Session, execution: WorkflowExecution, graph: dict, start_id: str,
     steps = {"count": 0}
     ran: set[str] = set()
     stack: set[str] = set()
-    final = {"value": data, "set": False}
+    final = {"value": data, "from_response": False}
 
     def walk(node_id: str, payload: dict) -> None:
         if node_id in ran:
@@ -151,14 +151,13 @@ def _walk(db: Session, execution: WorkflowExecution, graph: dict, start_id: str,
         forwarded = result["output"]
         if node["type"] == "response":
             final["value"] = forwarded
-            final["set"] = True
+            final["from_response"] = True
         next_edges = outgoing.get(node_id, [])
         if node["type"] == "condition":
             handle = "true" if result.get("branch") else "false"
             next_edges = [edge for edge in next_edges if (edge.get("source_handle") or "") == handle]
-        if not next_edges and not final["set"]:
+        if not next_edges and not final["from_response"]:
             final["value"] = forwarded
-            final["set"] = True
         for edge in next_edges:
             walk(edge["target_node_id"], forwarded)
         stack.remove(node_id)
