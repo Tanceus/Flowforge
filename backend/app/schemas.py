@@ -7,6 +7,7 @@ from typing import Annotated, Any, Literal
 from pydantic import AfterValidator, BaseModel, EmailStr, Field, field_validator
 
 from app.engine.constants import MAX_EDGES, MAX_NODES, NODE_TYPES
+from app.security import MAX_PASSWORD_BYTES
 
 NodeType = Literal[
     "webhook",
@@ -46,6 +47,13 @@ class RegisterRequest(BaseModel):
     @classmethod
     def normalize_email(cls, value: str) -> str:
         return value.strip().lower()
+
+    @field_validator("password")
+    @classmethod
+    def limit_password_bytes(cls, value: str) -> str:
+        if len(value.encode("utf-8")) > MAX_PASSWORD_BYTES:
+            raise ValueError(f"Password must be at most {MAX_PASSWORD_BYTES} bytes")
+        return value
 
 
 class LoginRequest(BaseModel):

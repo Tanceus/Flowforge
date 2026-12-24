@@ -9,6 +9,10 @@ from jwt import InvalidTokenError
 from app.config import settings
 
 
+# bcrypt ignores everything after 72 bytes, so a longer password would match on its prefix.
+MAX_PASSWORD_BYTES = 72
+
+
 class AuthError(Exception):
     pass
 
@@ -19,7 +23,10 @@ def hash_password(password: str) -> str:
 
 
 def verify_password(password: str, password_hash: str) -> bool:
-    return bcrypt.checkpw(password.encode("utf-8"), password_hash.encode("utf-8"))
+    encoded = password.encode("utf-8")
+    if len(encoded) > MAX_PASSWORD_BYTES:
+        return False
+    return bcrypt.checkpw(encoded, password_hash.encode("utf-8"))
 
 
 def create_access_token(user_id: str) -> str:

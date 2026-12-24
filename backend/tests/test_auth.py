@@ -83,3 +83,18 @@ def test_password_is_not_in_the_user_payload(client, user_a):
     assert "password_hash" not in user_a["user"]
     me = client.get("/auth/me", headers=auth(user_a))
     assert "password" not in me.text
+
+
+def test_register_limits_password_bytes_not_characters(client):
+    # 19 characters, 76 bytes. bcrypt only reads the first 72 bytes.
+    response = client.post("/auth/register", json={"email": "emoji@example.com", "password": "\U0001f600" * 19})
+    assert response.status_code == 422
+
+
+def test_login_rejects_extra_text_after_72_bytes(client):
+    password = "\U0001f600" * 18
+    account = {"email": "emoji@example.com", "password": password}
+    assert client.post("/auth/register", json=account).status_code == 201
+    assert client.post("/auth/login", json=account).status_code == 200
+    wrong = {**account, "password": password + "extra"}
+    assert client.post("/auth/login", json=wrong).status_code == 401

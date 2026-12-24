@@ -233,7 +233,7 @@ The Compose `JWT_SECRET` and database password are local defaults from `.env.exa
 
 ## Testing
 
-`python -m pytest` from `backend/` collects 113 tests:
+`python -m pytest` from `backend/` collects 115 tests:
 
 - registration, login, JWT rejection, expired tokens
 - workflow create, read, update, delete
@@ -276,7 +276,7 @@ The same graph is what **Load example** builds in the editor. `backend/scripts/v
 
 ## Security considerations
 
-- Passwords are hashed with bcrypt. API responses do not include the hash.
+- Passwords are hashed with bcrypt and limited to 72 bytes, the most bcrypt reads. API responses do not include the hash.
 - JWTs are HS256. The decoder accepts only that algorithm.
 - Workflow and execution reads check `user_id`. A miss is a 404.
 - Webhook calls must send `X-Webhook-Token`. Comparison uses `secrets.compare_digest`.
