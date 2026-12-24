@@ -9,6 +9,7 @@ import logging
 from collections import defaultdict
 
 from sqlalchemy import select
+from sqlalchemy.exc import SQLAlchemyError
 from sqlalchemy.orm import Session
 
 from app.engine.constants import MAX_STEPS
@@ -73,6 +74,8 @@ def execute_in_session(db: Session, execution_id: str) -> None:
     db.commit()
     set_execution_state(execution_id, {"status": "running", "current_node_id": None, "step": 0})
 
+    output = None
+    error = None
     try:
         workflow = db.get(Workflow, execution.workflow_id)
         if workflow is None:
@@ -80,29 +83,39 @@ def execute_in_session(db: Session, execution_id: str) -> None:
         graph = load_graph(db, workflow.id)
         start_id = validate_graph(graph["nodes"], graph["edges"])
         output = _walk(db, execution, graph, start_id, execution.input_data or {})
-        execution.status = "success"
-        execution.output_data = output
-        execution.error = None
     except (GraphError, NodeError) as exc:
-        execution.status = "failed"
-        execution.error = str(exc)
-        logger.info("Execution %s failed: %s", execution_id, exc)
+        error = _error_text(exc)
+        logger.info("Execution %s failed: %s", execution_id, error)
     except Exception as exc:
-        execution.status = "failed"
-        execution.error = f"Unexpected error: {exc}"
+        error = _error_text(exc)
         logger.exception("Execution %s crashed", execution_id)
-    finally:
-        execution.finished_at = utcnow()
-        db.commit()
-        set_execution_state(
-            execution_id,
-            {
-                "status": execution.status,
-                "current_node_id": None,
-                "step": None,
-                "error": execution.error,
-            },
-        )
+    _finish(db, execution_id, output, error)
+
+
+def _finish(db: Session, execution_id: str, output: dict | None, error: str | None) -> None:
+    """Write the final status. The rollback clears any failed write so this commit can succeed."""
+    db.rollback()
+    execution = db.get(WorkflowExecution, execution_id)
+    if execution is None:
+        logger.warning("Execution %s was deleted while it was running", execution_id)
+        return
+    execution.status = "failed" if error is not None else "success"
+    execution.output_data = output
+    execution.error = error
+    execution.finished_at = utcnow()
+    db.commit()
+    set_execution_state(
+        execution_id,
+        {"status": execution.status, "current_node_id": None, "step": None, "error": error},
+    )
+
+
+def _error_text(exc: Exception) -> str:
+    """Return a message that is safe to show and that the database can always store."""
+    if isinstance(exc, SQLAlchemyError):
+        return "Unexpected error: the data could not be stored"
+    text = str(exc) if isinstance(exc, (GraphError, NodeError)) else f"Unexpected error: {exc}"
+    return text.encode("utf-8", "replace").decode("utf-8").replace("\x00", "\ufffd")
 
 
 def _walk(db: Session, execution: WorkflowExecution, graph: dict, start_id: str, data: dict) -> dict:
@@ -163,7 +176,8 @@ def _run_node(db: Session, execution: WorkflowExecution, node: dict, payload: di
         started_at=utcnow(),
     )
     db.add(row)
-    db.flush()
+    # Committed before the node runs, so the row survives the rollback below.
+    db.commit()
     try:
         result = execute_node(
             node["type"],
@@ -177,18 +191,20 @@ def _run_node(db: Session, execution: WorkflowExecution, node: dict, payload: di
                 "node_id": node["id"],
             },
         )
-    except NodeError as exc:
+        output = result["output"]
+        if node["type"] == "condition":
+            row.output_data = {"branch": bool(result.get("branch")), "data": output}
+        else:
+            row.output_data = output
+        row.status = "success"
+        row.finished_at = utcnow()
+        db.commit()
+    except Exception as exc:
+        db.rollback()
         row.status = "failed"
-        row.error = str(exc)
+        row.output_data = None
+        row.error = _error_text(exc)
         row.finished_at = utcnow()
         db.commit()
         raise
-    output = result["output"]
-    if node["type"] == "condition":
-        row.output_data = {"branch": bool(result.get("branch")), "data": output}
-    else:
-        row.output_data = output
-    row.status = "success"
-    row.finished_at = utcnow()
-    db.commit()
     return result

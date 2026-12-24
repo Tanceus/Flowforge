@@ -233,7 +233,7 @@ The Compose `JWT_SECRET` and database password are local defaults from `.env.exa
 
 ## Testing
 
-`python -m pytest` from `backend/` collects 83 tests:
+`python -m pytest` from `backend/` collects 88 tests:
 
 - registration, login, JWT rejection, expired tokens
 - workflow create, read, update, delete
@@ -245,7 +245,7 @@ The Compose `JWT_SECRET` and database password are local defaults from `.env.exa
 - Save Data persistence
 - HTTP success, POST body, non-2xx, timeout, response size, redirects
 - SSRF guards for localhost, loopback, private IPs, link-local metadata, and `file://`
-- failed node stops the rest of the graph
+- failed node stops the rest of the graph, and unexpected errors still close the run and node rows
 - execution history and webhook token checks
 - Redis graph cache invalidation and execution state
 
