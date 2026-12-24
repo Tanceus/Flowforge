@@ -2,6 +2,7 @@
 
 import socket
 import threading
+import time
 import uuid
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 
@@ -20,13 +21,14 @@ class _FakeResponse:
         self.headers = {"content-type": content_type}
         self._chunks = chunks if chunks is not None else [body if isinstance(body, bytes) else body.encode()]
 
-    def iter_bytes(self):
-        yield from self._chunks
+    async def aiter_bytes(self):
+        for chunk in self._chunks:
+            yield chunk
 
-    def __enter__(self):
+    async def __aenter__(self):
         return self
 
-    def __exit__(self, *_args):
+    async def __aexit__(self, *_args):
         return False
 
 
@@ -37,10 +39,10 @@ class _FakeClient:
     def __init__(self, *args, **kwargs):
         self.kwargs = kwargs
 
-    def __enter__(self):
+    async def __aenter__(self):
         return self
 
-    def __exit__(self, *_args):
+    async def __aexit__(self, *_args):
         return False
 
     def stream(self, method, url, headers=None, json=None):
@@ -63,7 +65,7 @@ def public_dns(monkeypatch):
 def fake_http(monkeypatch, public_dns):
     _FakeClient.calls = []
     _FakeClient.response = _FakeResponse(200, b'{"ok": true}')
-    monkeypatch.setattr(httpx, "Client", _FakeClient)
+    monkeypatch.setattr(httpx, "AsyncClient", _FakeClient)
     return _FakeClient
 
 
@@ -221,3 +223,30 @@ def _http_graph(method="GET", url="https://example.com/orders/{{id}}", body=None
         nodes.append(_node(response, "response", "Done", y=240))
         edges.append({"source_node_id": http_node, "target_node_id": response, "source_handle": ""})
     return nodes, edges
+
+
+@pytest.mark.parametrize("prefix", [b"HTTP/1.1 200 OK\r\n\r\n", b"HTTP/1.1 200 OK\r\nX-Slow: "], ids=["body", "headers"])
+def test_http_timeout_limits_the_whole_request(monkeypatch, prefix):
+    # Each byte arrives well inside the timeout. Only a total limit stops this.
+    class Drip(BaseHTTPRequestHandler):
+        def do_GET(self):
+            try:
+                self.wfile.write(prefix)
+                for _ in range(15):
+                    self.wfile.write(b"x")
+                    time.sleep(0.2)
+                self.wfile.write(b"\r\n\r\n")
+            except OSError:
+                pass
+
+        def log_message(self, *_args):
+            pass
+
+    server = ThreadingHTTPServer(("127.0.0.1", 0), Drip)
+    threading.Thread(target=server.serve_forever, daemon=True).start()
+    monkeypatch.setattr("app.engine.nodes.assert_safe_url", lambda _url: None)
+    try:
+        with pytest.raises(NodeError, match="timed out"):
+            _http_request({"url": f"http://127.0.0.1:{server.server_port}/", "timeout_seconds": 1}, {})
+    finally:
+        server.shutdown()

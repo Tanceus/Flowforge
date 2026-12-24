@@ -4,6 +4,7 @@ Each function receives the upstream JSON object and returns the object that
 should be passed downstream. Nothing here evaluates user-supplied code.
 """
 
+import asyncio
 import ipaddress
 import json
 import re
@@ -199,21 +200,8 @@ def _http_request(config: dict, data: dict) -> dict:
         raise NodeError("HTTP body is too large")
 
     try:
-        with httpx.Client(timeout=timeout, follow_redirects=False, trust_env=False) as client:
-            with client.stream(method, raw_url, headers=headers, json=body) as response:
-                chunks = []
-                total = 0
-                for chunk in response.iter_bytes():
-                    total += len(chunk)
-                    if total > MAX_HTTP_RESPONSE_BYTES:
-                        raise NodeError("HTTP response exceeded 1MB")
-                    chunks.append(chunk)
-                raw = b"".join(chunks)
-                status_code = response.status_code
-                content_type = response.headers.get("content-type", "")
-    except NodeError:
-        raise
-    except httpx.TimeoutException as exc:
+        status_code, content_type, raw = asyncio.run(_fetch(method, raw_url, headers, body, timeout))
+    except (TimeoutError, httpx.TimeoutException) as exc:
         raise NodeError("HTTP request timed out") from exc
     except httpx.HTTPError as exc:
         raise NodeError(f"HTTP request failed: {exc.__class__.__name__}") from exc
@@ -223,6 +211,21 @@ def _http_request(config: dict, data: dict) -> dict:
         snippet = parsed if isinstance(parsed, str) else json.dumps(parsed)[:300]
         raise NodeError(f"HTTP request returned {status_code}: {snippet}")
     return {"status_code": status_code, "body": parsed}
+
+
+async def _fetch(method: str, url: str, headers: dict, body: Any, timeout: float) -> tuple[int, str, bytes]:
+    """httpx timeouts apply to each read, so a slow server can reset them. asyncio.timeout caps the total."""
+    async with httpx.AsyncClient(timeout=timeout, follow_redirects=False, trust_env=False) as client:
+        async with asyncio.timeout(timeout):
+            async with client.stream(method, url, headers=headers, json=body) as response:
+                chunks = []
+                total = 0
+                async for chunk in response.aiter_bytes():
+                    total += len(chunk)
+                    if total > MAX_HTTP_RESPONSE_BYTES:
+                        raise NodeError("HTTP response exceeded 1MB")
+                    chunks.append(chunk)
+                return response.status_code, response.headers.get("content-type", ""), b"".join(chunks)
 
 
 def assert_safe_url(url: str) -> None:
