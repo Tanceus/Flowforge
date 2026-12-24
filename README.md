@@ -308,7 +308,7 @@ python -m pytest
 - saved edge order, and adding its column to an existing database
 - Redis graph cache invalidation and execution state
 
-The suite uses a temporary SQLite file, with foreign keys and WAL enabled, and fakeredis. It does not need Docker. It has been run with Python 3.13 on Windows. The Docker image uses Python 3.12.
+The suite uses a temporary SQLite file, with foreign keys and WAL enabled, and fakeredis. It does not need Docker. CI runs it with Python 3.12, the version in the Docker image.
 
 `npm test` from `frontend/` runs 5 tests of the API client's handling of rejected tokens. The screens have no automated tests. `npm run build` checks that they compile, and the main ones have been checked by hand in a browser against the Compose stack.
 
@@ -340,7 +340,8 @@ Security:
 
 Project:
 
-- There is no migration tool, CI workflow, or deployment target.
+- There is no migration tool or deployment target.
+- CI runs the tests and builds the images, but it does not start the stack or test against PostgreSQL.
 - Docker Compose is the main checked setup. The Vite development server has had only a short manual check.
 - After an expired session, signing in opens the dashboard, not the page you were on.
 
