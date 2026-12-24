@@ -228,7 +228,7 @@ docker compose down -v
 
 ## Deployment
 
-Nothing in this repository deploys to a cloud account. `docker compose up --build` is the supported way to run it. There is no Kubernetes, Terraform, or CI workflow.
+Nothing in this repository deploys to a cloud account. `docker compose up --build` is the supported way to run it. There is no Kubernetes or Terraform. `.github/workflows/ci.yml` runs the tests and builds on every push and pull request, but it does not deploy.
 
 Before any machine other than your own:
 
