@@ -29,7 +29,9 @@ def load_graph(db: Session, workflow_id: str) -> dict:
     if cached is not None:
         return cached
     nodes = db.scalars(select(WorkflowNode).where(WorkflowNode.workflow_id == workflow_id)).all()
-    edges = db.scalars(select(WorkflowEdge).where(WorkflowEdge.workflow_id == workflow_id)).all()
+    edges = db.scalars(
+        select(WorkflowEdge).where(WorkflowEdge.workflow_id == workflow_id).order_by(WorkflowEdge.sort_order)
+    ).all()
     graph = {
         "nodes": [
             {

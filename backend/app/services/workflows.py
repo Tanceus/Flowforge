@@ -108,13 +108,14 @@ def _replace_graph(db: Session, workflow: Workflow, nodes: list[NodeInput], edge
             )
         )
     db.flush()
-    for edge in edges:
+    for index, edge in enumerate(edges):
         db.add(
             WorkflowEdge(
                 workflow_id=workflow.id,
                 source_node_id=edge.source_node_id,
                 target_node_id=edge.target_node_id,
                 source_handle=edge.source_handle or "",
+                sort_order=index,
             )
         )
 

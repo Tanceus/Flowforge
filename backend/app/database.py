@@ -2,7 +2,7 @@
 
 import logging
 
-from sqlalchemy import create_engine, event, text
+from sqlalchemy import create_engine, event, inspect, text
 from sqlalchemy.exc import OperationalError
 from sqlalchemy.orm import DeclarativeBase, sessionmaker
 
@@ -58,6 +58,7 @@ def init_db(attempts: int = 10) -> None:
     for attempt in range(1, attempts + 1):
         try:
             Base.metadata.create_all(bind=engine)
+            _add_edge_sort_order()
             with engine.connect() as connection:
                 connection.execute(text("SELECT 1"))
             return
@@ -66,3 +67,12 @@ def init_db(attempts: int = 10) -> None:
             logger.warning("Database not ready (attempt %s/%s)", attempt, attempts)
             time.sleep(1)
     raise RuntimeError("Database did not become ready") from last_error
+
+
+def _add_edge_sort_order() -> None:
+    """create_all never alters a table, so databases from before this column need it added."""
+    columns = {column["name"] for column in inspect(engine).get_columns("workflow_edges")}
+    if "sort_order" in columns:
+        return
+    with engine.begin() as connection:
+        connection.execute(text("ALTER TABLE workflow_edges ADD COLUMN sort_order INTEGER NOT NULL DEFAULT 0"))

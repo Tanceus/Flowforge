@@ -52,6 +52,7 @@ class Workflow(Base):
         back_populates="workflow",
         cascade="all, delete-orphan",
         passive_deletes=True,
+        order_by="WorkflowEdge.sort_order",
     )
     executions: Mapped[list["WorkflowExecution"]] = relationship(
         back_populates="workflow",
@@ -105,6 +106,8 @@ class WorkflowEdge(Base):
     )
     # "true" or "false" for condition branches. Empty string for every other node.
     source_handle: Mapped[str] = mapped_column(String(16), default="", nullable=False)
+    # Index in the saved list. A node's outgoing edges run in this order.
+    sort_order: Mapped[int] = mapped_column(default=0, server_default="0", nullable=False)
 
     workflow: Mapped[Workflow] = relationship(back_populates="edges")
 

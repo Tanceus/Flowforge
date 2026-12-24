@@ -111,6 +111,7 @@ erDiagram
         string source_node_id
         string target_node_id
         string source_handle
+        int sort_order
     }
     workflow_executions {
         string status
@@ -131,7 +132,7 @@ erDiagram
 
 `node_executions.node_id` is a snapshot string, not a foreign key, so history still makes sense after the graph is edited.
 
-Indexes cover user and workflow lookups, edge sources, and execution history ordered by workflow and start time. Foreign keys use `ON DELETE CASCADE`. Tables are created with SQLAlchemy `create_all` on startup. There is no migration tool.
+Indexes cover user and workflow lookups, edge sources, and execution history ordered by workflow and start time. Foreign keys use `ON DELETE CASCADE`. Tables are created with SQLAlchemy `create_all` on startup. There is no migration tool. Startup also adds `workflow_edges.sort_order` to a database created before that column existed.
 
 ## API endpoints
 
@@ -233,7 +234,7 @@ The Compose `JWT_SECRET` and database password are local defaults from `.env.exa
 
 ## Testing
 
-`python -m pytest` from `backend/` collects 124 tests:
+`python -m pytest` from `backend/` collects 126 tests:
 
 - registration, login, JWT rejection, expired tokens
 - workflow create, read, update, delete
