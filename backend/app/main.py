@@ -11,6 +11,7 @@ from fastapi.responses import JSONResponse
 from app.body_limit import BodyLimitMiddleware
 from app.config import settings
 from app.database import init_db
+from app.engine.executor import recover_interrupted_runs
 from app.routers import auth, executions, health, webhooks, workflows
 
 logging.basicConfig(level=logging.INFO, format="%(asctime)s %(levelname)s %(name)s %(message)s")
@@ -20,6 +21,7 @@ logging.basicConfig(level=logging.INFO, format="%(asctime)s %(levelname)s %(name
 async def lifespan(_app: FastAPI):
     if not settings.testing:
         init_db()
+        recover_interrupted_runs()
     yield
 
 

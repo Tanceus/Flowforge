@@ -127,7 +127,7 @@ From `backend/`:
 python -m pytest
 ```
 
-Verified: 126 tests passed.
+Verified: 129 tests passed.
 
 ```
 tests/test_auth.py: 15
@@ -224,7 +224,8 @@ Verified keys look like `workflow:<id>` and `execution:<id>`.
 - Execution detail keeps the node error string. A blocked URL, HTTP timeout, or bad condition shows up there and on the workflow execution row.
 - `docker compose logs backend` prints `Execution <id> failed: ...` for expected node errors.
 - If the UI says it cannot reach the API, confirm the frontend container is up and open `http://localhost:18080/api/health`. Nginx strips `/api` and proxies to the backend container.
-- A run stuck on `running` means the backend process stopped mid-walk. Start the backend again and run the workflow again. This project does not resume a dead thread.
+- A run that failed with `The server stopped before this run finished` was cut off by a backend stop. Startup marks it, and logs `Marked N interrupted run(s) as failed`. Check which steps already ran before you run the workflow again.
+- Do not start a second backend on the same database, such as a local uvicorn next to the Compose one. Its startup marks the other backend's active runs as failed.
 - Pytest from the repository root is the wrong directory. Run it from `backend/` so Python imports this project's `app` package.
 
 ## Shutdown and cleanup

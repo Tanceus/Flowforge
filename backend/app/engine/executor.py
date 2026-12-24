@@ -8,7 +8,7 @@ Each node runs at most once. A step ceiling stops a graph that still loops.
 import logging
 from collections import defaultdict
 
-from sqlalchemy import select
+from sqlalchemy import select, update
 from sqlalchemy.exc import SQLAlchemyError
 from sqlalchemy.orm import Session
 
@@ -19,6 +19,8 @@ from app.models import NodeExecution, Workflow, WorkflowEdge, WorkflowExecution,
 from app.redis_client import cache_workflow, get_cached_workflow, set_execution_state
 
 logger = logging.getLogger(__name__)
+
+INTERRUPTED = "The server stopped before this run finished. Steps that already ran were not undone."
 
 
 def load_graph(db: Session, workflow_id: str) -> dict:
@@ -67,6 +69,33 @@ def run_execution(execution_id: str) -> None:
         execute_in_session(db, execution_id)
     finally:
         db.close()
+
+
+def recover_interrupted_runs() -> None:
+    """Fail runs left behind by a stopped server. Only call this before serving requests.
+
+    Runs live in this process's threads, so at startup every unfinished run is dead.
+    They are not retried, because an HTTP or Save Data step may already have run.
+    """
+    from app.database import SessionLocal
+
+    closed = {"status": "failed", "error": INTERRUPTED, "finished_at": utcnow()}
+    with SessionLocal() as db:
+        execution_ids = db.scalars(
+            update(WorkflowExecution)
+            .where(WorkflowExecution.status.in_(("pending", "running")))
+            .values(**closed)
+            .returning(WorkflowExecution.id)
+        ).all()
+        db.execute(update(NodeExecution).where(NodeExecution.status == "running").values(**closed))
+        db.commit()
+    for execution_id in execution_ids:
+        set_execution_state(
+            execution_id,
+            {"status": "failed", "current_node_id": None, "step": None, "error": INTERRUPTED},
+        )
+    if execution_ids:
+        logger.warning("Marked %s interrupted run(s) as failed", len(execution_ids))
 
 
 def execute_in_session(db: Session, execution_id: str) -> None:
