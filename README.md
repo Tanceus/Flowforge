@@ -2,21 +2,29 @@
 
 FlowForge is a small visual workflow runner. You draw a graph of nodes, FlowForge walks that graph in order, and it stores every run.
 
-It is a portfolio project for talking about workflow engines, HTTP APIs, PostgreSQL, Redis, and a React editor. It is intentionally one backend process and one frontend, not a production automation platform.
+## Problem
 
-## Why FlowForge exists
+When an automation fails, you need to know which step ran, what data it received, and why it stopped. That is hard to see when the logic is spread across scripts.
 
-The interesting part of a workflow tool is the execution model: a graph, a start node, data passed from node to node, a branch, and a record of what happened when something failed.
+FlowForge makes the run itself the main record. A workflow is a graph with one start node. Each node passes a JSON object to the next, a condition picks a branch, and every step is stored with its input, output, status, and error.
 
-FlowForge keeps that path easy to trace in an interview.
+It runs as one backend process and one frontend. It is not a production automation platform.
+
+## Screenshot
+
+![The FlowForge editor with the example workflow open and its condition node selected](docs/editor.jpg)
+
+The editor, with the node palette on the left, the canvas in the center, and the selected node's configuration on the right. The webhook token is hidden in this image.
+
+The other screens are register and login, a dashboard of your workflows, run history, and run detail. Run detail shows one row for each node that ran, and a failed node keeps its error text.
+
+## Architecture
 
 - The editor is a React Flow canvas.
 - FastAPI owns authentication, the workflow API, and the webhook.
 - A single Python module walks the graph.
 - PostgreSQL stores the graph and the run history.
 - Redis caches the graph for a short time and records which node is currently running.
-
-## Architecture
 
 ```mermaid
 flowchart LR
@@ -38,9 +46,10 @@ sequenceDiagram
 
     UI->>API: POST /workflows/{id}/execute
     API->>DB: insert execution as pending
-    API-->>UI: 202 Accepted
     API->>Worker: start thread
-    Worker->>Cache: read workflow cache
+    API-->>UI: 202 Accepted
+    Worker->>DB: read workflow version
+    Worker->>Cache: read graph cached for that version
     Worker->>DB: load graph on cache miss
     loop each node
         Worker->>DB: insert node_executions row
@@ -53,9 +62,9 @@ sequenceDiagram
 
 One FastAPI process serves the API. Each execution starts a daemon thread. The thread opens its own database session, so the HTTP request can return before the run finishes. Tests set `SYNC_EXECUTION=1` and join that thread so assertions stay deterministic.
 
-## Workflow execution model
+### Workflow execution model
 
-1. Load the workflow graph. Redis is checked first. PostgreSQL is the source of truth.
+1. Load the workflow graph. PostgreSQL is the source of truth. A copy cached in Redis is used only if it matches the workflow's current version.
 2. Validate the graph.
 3. Start at the single Webhook node.
 4. Execute that node and pass its output to the next node.
@@ -70,7 +79,7 @@ Graphs are limited to 50 nodes and 100 edges. Each node runs at most once, so a 
 
 A saved draft can be incomplete. A cycle or a missing Webhook is recorded as a failed execution when you run it. Self-loops, duplicate connections, and connections to unknown nodes are rejected on save.
 
-## Node types
+### Node types
 
 | Node | What it does with the current JSON object |
 | --- | --- |
@@ -82,7 +91,7 @@ A saved draft can be incomplete. A cycle or a missing Webhook is recorded as a f
 | Save Data | Inserts the object into `saved_records` and passes it on. |
 | Response | Terminal node. Its input becomes the workflow result. |
 
-## Database model
+### Database model
 
 ```mermaid
 erDiagram
@@ -134,10 +143,11 @@ erDiagram
 
 Indexes cover user and workflow lookups, edge sources, and executions by workflow and start time. The history query sorts by `created_at`, so that last index helps it filter by workflow but not sort. Foreign keys use `ON DELETE CASCADE`. Tables are created with SQLAlchemy `create_all` on startup. There is no migration tool. Startup also adds `workflow_edges.sort_order` to a database created before that column existed.
 
-## API endpoints
+### API endpoints
 
 | Method | Path | Auth | Purpose |
 | --- | --- | --- | --- |
+| GET | `/` | No | Service name and links |
 | GET | `/health` | No | Database and Redis status |
 | POST | `/auth/register` | No | Create a user and return a JWT |
 | POST | `/auth/login` | No | Return a JWT |
@@ -148,7 +158,7 @@ Indexes cover user and workflow lookups, edge sources, and executions by workflo
 | PUT | `/workflows/{id}` | JWT | Rename and replace the graph |
 | DELETE | `/workflows/{id}` | JWT | Delete the workflow and its runs |
 | POST | `/workflows/{id}/execute` | JWT | Start a run. Returns 202 |
-| GET | `/workflows/{id}/executions` | JWT | Recent runs |
+| GET | `/workflows/{id}/executions` | JWT | The 50 most recent runs |
 | GET | `/executions/{id}` | JWT | One run, including node rows |
 | POST | `/webhooks/{id}` | `X-Webhook-Token` | Start a run from outside |
 
@@ -156,47 +166,38 @@ Interactive docs are at `http://localhost:8001/docs` when the stack is running w
 
 Another user's workflow returns 404, so the API does not reveal that the id exists. The webhook returns the same 401 for an unknown id and a wrong token.
 
-## Screens
+### Security
 
-The Docker frontend is served at `http://localhost:18080`.
+- Passwords are hashed with bcrypt and limited to 72 bytes, the most bcrypt reads. API responses do not include the hash.
+- JWTs are HS256. The decoder accepts only that algorithm.
+- Workflow and execution reads check `user_id`. A miss is a 404.
+- Webhook calls must send `X-Webhook-Token`. Comparison uses `secrets.compare_digest`.
+- Request bodies are JSON objects. Every body is capped at 256 KB, and a larger one returns 413.
+- The HTTP node allows only `http` and `https`, blocks localhost and private, shared (100.64.0.0/10), link-local, reserved, and multicast addresses, ignores proxy environment variables, resolves DNS before the request, refuses credentials in the URL, does not follow redirects, limits the whole request after the DNS lookup to at most 10 seconds, and stops reading after 1 MB.
+- Headers named `Host`, `Content-Length`, `Transfer-Encoding`, and `Connection` are dropped.
+- Node configuration is stored in PostgreSQL. Do not put real API keys in HTTP headers. This project has no secrets vault.
+- There is no endpoint that evaluates Python, JavaScript, or shell supplied by the user.
 
-- **Register and login.** Email and password. The password hash never leaves the API.
-- **Dashboard.** Create, open, and delete workflows you own.
-- **Editor.** Node palette on the left, React Flow canvas in the center, configuration on the right. Save and Run sit in the top bar. Load example builds the paid-order graph below.
-- **History and execution detail.** Status, input, output, and one row per node that ran. A failed node keeps its error text.
+### Project layout
 
-These screens were exercised in a browser against the Compose stack: register, create a workflow, load the example, save, run, and read the success page.
-
-## Installation
-
-Prerequisites: Python 3.12+, Node 22+, and Docker.
-
-Backend tests do not need Docker. From `backend/`:
-
-```bash
-python -m pip install -r requirements.txt
-python -m pytest
+```
+backend/app/main.py                 API entrypoint
+backend/app/models.py               tables
+backend/app/engine/executor.py      graph walk
+backend/app/engine/nodes.py         node behavior and HTTP guard
+backend/app/engine/validate.py      graph rules
+backend/tests                       pytest suite
+frontend/src/pages/Editor.jsx       React Flow editor
+docs/                               screenshot
+docker-compose.yml                  frontend, backend, Postgres, Redis
+RUNBOOK.md                          setup, commands, and debugging
 ```
 
-That suite was run with Python 3.13 on Windows. It uses a temporary SQLite file and fakeredis.
+## Run
 
-Frontend production build, from `frontend/`:
+### With Docker
 
-```bash
-npm install
-npm run build
-```
-
-Local UI development proxies `/api` to `http://localhost:8000`. If you run the API from Compose, that host port is `8001`, so either run Uvicorn yourself on port 8000 or change the proxy target in `frontend/vite.config.js`.
-
-```bash
-cd backend
-uvicorn app.main:app --reload --port 8000
-```
-
-Copy `.env.example` to `backend/.env` first. The example points at the Compose host ports.
-
-## Docker
+You need Docker with Compose v2.
 
 From the repository root:
 
@@ -213,7 +214,7 @@ Published ports in this repo:
 | PostgreSQL | 5433 | 5432 |
 | Redis | 6380 | 6379 |
 
-The host ports avoid the common defaults because those were already in use on the machine where this project was verified. Inside the Compose network the backend still talks to `postgres:5432` and `redis:6379`.
+The host ports avoid the common defaults, which are often taken. Inside the Compose network the backend still talks to `postgres:5432` and `redis:6379`.
 
 ```powershell
 docker compose ps
@@ -230,31 +231,11 @@ docker compose down
 
 `docker compose down -v` also deletes the Postgres volume.
 
-The Compose `JWT_SECRET` and database password are local defaults from `.env.example`. Change them before using this anywhere other than your machine. The API refuses to start with the example `JWT_SECRET` unless `APP_ENV=development`, which Compose and `.env.example` set for local use.
+The `JWT_SECRET` and database password in `docker-compose.yml` are local defaults. Change them before using this anywhere other than your machine. The API refuses to start with the example `JWT_SECRET` unless `APP_ENV=development`, which Compose and `.env.example` set for local use.
 
-## Testing
+Open `http://localhost:18080`, register, create a workflow, and choose **Load example**. Then choose **Run**, which saves the graph first.
 
-`python -m pytest` from `backend/` collects 126 tests:
-
-- registration, login, JWT rejection, expired tokens
-- workflow create, read, update, delete
-- ownership checks that return 404
-- graph rules: one Webhook, no cycles, condition handles, no edges out of Response
-- condition branches for every operator
-- transform rename, set, template, and remove
-- delay limits
-- Save Data persistence
-- HTTP success, POST body, non-2xx, timeout, response size, redirects
-- SSRF guards for localhost, loopback, private IPs, link-local metadata, and `file://`
-- failed node stops the rest of the graph, and unexpected errors still close the run and node rows
-- execution history and webhook token checks
-- request size limits, input the database cannot store, and the JWT secret check
-- saved edge order, and adding its column to an existing database
-- Redis graph cache invalidation and execution state
-
-The tests run against SQLite with foreign keys and WAL enabled. The Compose verification below ran against PostgreSQL and Redis.
-
-## Example workflow
+### Example workflow
 
 Webhook → Condition (`status` equals `paid`)
 
@@ -275,23 +256,65 @@ Output:
 {"status": "paid", "total": 42, "tier": "priority"}
 ```
 
-The same graph is what **Load example** builds in the editor. `backend/scripts/verify_stack.py` creates it through the API, runs it, and also runs an HTTP node pointed at `127.0.0.1`, which fails with `URL resolves to a blocked address`.
+**Load example** builds this graph. [`backend/scripts/verify_stack.py`](backend/scripts/verify_stack.py) creates the same graph through the API and runs it against the Compose stack. It also runs an HTTP node pointed at `127.0.0.1`, which fails with `URL resolves to a blocked address`.
 
-## Security considerations
+### Without Docker for the app
 
-- Passwords are hashed with bcrypt and limited to 72 bytes, the most bcrypt reads. API responses do not include the hash.
-- JWTs are HS256. The decoder accepts only that algorithm.
-- Workflow and execution reads check `user_id`. A miss is a 404.
-- Webhook calls must send `X-Webhook-Token`. Comparison uses `secrets.compare_digest`.
-- Request bodies are JSON objects. Every body is capped at 256 KB, and a larger one returns 413.
-- The HTTP node allows only `http` and `https`, blocks localhost and private, shared (100.64.0.0/10), link-local, reserved, and multicast addresses, ignores proxy environment variables, resolves DNS before the request, refuses credentials in the URL, does not follow redirects, limits the whole request after the DNS lookup to at most 10 seconds, and stops reading after 1 MB.
-- Headers named `Host`, `Content-Length`, `Transfer-Encoding`, and `Connection` are dropped.
-- Node configuration is stored in PostgreSQL. Do not put real API keys in HTTP headers. This project has no secrets vault.
-- There is no endpoint that evaluates Python, JavaScript, or shell supplied by the user.
+You need Python 3.12+ and Node 22+. PostgreSQL and Redis can still come from Compose.
 
-## Design decisions
+```bash
+docker compose up -d postgres redis
+cp .env.example backend/.env
+cd backend
+python -m pip install -r requirements.txt
+uvicorn app.main:app --reload --port 8000
+```
 
-- One process, not microservices. The thread-per-run model is enough to show that the request returns before the walk finishes.
+In a second terminal:
+
+```bash
+cd frontend
+npm install
+npm run dev
+```
+
+Open `http://localhost:5173`. The Vite server proxies `/api` to port 8000. The Compose backend is on port 8001, so change the target in [`frontend/vite.config.js`](frontend/vite.config.js) if you use that one.
+
+[`RUNBOOK.md`](RUNBOOK.md) has PowerShell commands, API examples, and debugging notes.
+
+## Tests
+
+```bash
+cd backend
+python -m pip install -r requirements.txt
+python -m pytest
+```
+
+`python -m pytest` from `backend/` collects 126 tests:
+
+- registration, login, JWT rejection, expired tokens
+- workflow create, read, update, delete
+- ownership checks that return 404
+- graph rules: one Webhook, no cycles, condition handles, no edges out of Response
+- condition branches for every operator
+- transform rename, set, template, and remove
+- delay limits
+- Save Data persistence
+- HTTP success, POST body, non-2xx, timeout, response size, redirects
+- SSRF guards for localhost, loopback, private IPs, link-local metadata, and `file://`
+- failed node stops the rest of the graph, and unexpected errors still close the run and node rows
+- execution history and webhook token checks
+- request size limits, input the database cannot store, and the JWT secret check
+- saved edge order, and adding its column to an existing database
+- Redis graph cache invalidation and execution state
+
+The suite uses a temporary SQLite file, with foreign keys and WAL enabled, and fakeredis. It does not need Docker. It has been run with Python 3.13 on Windows. The Docker image uses Python 3.12.
+
+There are no frontend tests. `npm run build` from `frontend/` checks that the UI compiles, and the main screens have been checked by hand in a browser against the Compose stack.
+
+## Trade-offs
+
+- One process, not microservices. One thread per run lets the request return before the walk finishes, at the cost of durability. See the limitations.
 - Celery is not used. The worker is a daemon thread and a function you can read in `app/engine/executor.py`.
 - Redis is not on the read path for the editor. The editor reads PostgreSQL. The engine caches the graph for 60 seconds and deletes that key on save or delete. Each entry also stores the workflow's `updated_at`, and a run ignores an entry that does not match PostgreSQL.
 - Graph validation runs at execution time, so a half-built canvas can still be saved.
@@ -300,31 +323,29 @@ The same graph is what **Load example** builds in the editor. `backend/scripts/v
 
 ## Limitations
 
-- One thread per run, with no retry and no recovery if the process dies mid-run. A row can remain `running`.
+Execution:
+
+- One thread per run, with no queue, no limit on concurrent runs, no retry, and no way to cancel a run.
+- There is no recovery if the process dies mid-run. A row can remain `running`.
 - Joins are not merged. If two edges reach the same node, the first visit wins and the node does not run again.
-- The SSRF guard checks the resolved address immediately before the request. It does not pin the connection to that IP, so a DNS rebinding race is still theoretically possible. Redirects are disabled, which closes the common redirect-to-metadata case.
+- A workflow saved before `sort_order` existed keeps an undefined edge order until it is saved again.
+
+Security:
+
+- The SSRF guard checks the resolved address immediately before the request. It does not pin the connection to that IP, so DNS rebinding is still possible. Redirects are disabled, which closes the common redirect-to-metadata case.
+- The DNS lookup itself is not covered by the HTTP node's time limit.
 - Webhook tokens are stored in plaintext so the editor can show them again.
-- No Alembic migrations, rate limits, or refresh tokens.
-- The HTTP node is a basic client. It will not call arbitrary internal services on purpose, and it is not a general outbound proxy.
+- The browser keeps the JWT in `localStorage`, so a script injected into the page could read it.
+- There are no rate limits, refresh tokens, or password resets.
 
-## Future improvements
+Project:
 
-- A single worker loop pulling execution ids from a Redis list, instead of one thread per run.
-- Alembic migrations.
-- A hashed webhook token that is shown only once.
-- IP pinning for HTTP requests after the DNS check.
-- A stronger join model if a later node must wait for more than one parent.
+- There is no migration tool, CI workflow, or deployment target.
+- The checked setup is Docker Compose. The Vite development server has not been verified.
+- With an expired token, the dashboard shows an error instead of returning to the login page.
 
-## Project layout
+Possible next steps are a worker that pulls runs from a Redis list, Alembic migrations, hashed webhook tokens that are shown once, IP pinning after the DNS check, and joins that wait for every parent.
 
-```
-backend/app/main.py                 API entrypoint
-backend/app/models.py               tables
-backend/app/engine/executor.py      graph walk
-backend/app/engine/nodes.py         node behavior and HTTP guard
-backend/app/engine/validate.py      graph rules
-backend/tests                       pytest suite
-frontend/src/pages/Editor.jsx       React Flow editor
-docker-compose.yml                  frontend, backend, Postgres, Redis
-RUNBOOK.md                          commands and a five-minute demo
-```
+## License
+
+[MIT](LICENSE)
