@@ -3,8 +3,10 @@
 import logging
 from contextlib import asynccontextmanager
 
-from fastapi import FastAPI
+from fastapi import FastAPI, Request
+from fastapi.exceptions import RequestValidationError
 from fastapi.middleware.cors import CORSMiddleware
+from fastapi.responses import JSONResponse
 
 from app.body_limit import BodyLimitMiddleware
 from app.config import settings
@@ -36,3 +38,10 @@ app.include_router(auth.router)
 app.include_router(workflows.router)
 app.include_router(executions.router)
 app.include_router(webhooks.router)
+
+
+@app.exception_handler(RequestValidationError)
+async def validation_error(_request: Request, exc: RequestValidationError) -> JSONResponse:
+    """FastAPI echoes the input by default. That exposes passwords and fails on NaN."""
+    detail = [{key: error[key] for key in ("type", "loc", "msg")} for error in exc.errors()]
+    return JSONResponse({"detail": detail}, status_code=422)

@@ -233,7 +233,7 @@ The Compose `JWT_SECRET` and database password are local defaults from `.env.exa
 
 ## Testing
 
-`python -m pytest` from `backend/` collects 102 tests:
+`python -m pytest` from `backend/` collects 113 tests:
 
 - registration, login, JWT rejection, expired tokens
 - workflow create, read, update, delete

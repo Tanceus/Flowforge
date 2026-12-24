@@ -1,9 +1,10 @@
 """Request and response models."""
 
+import json
 from datetime import datetime
-from typing import Any, Literal
+from typing import Annotated, Any, Literal
 
-from pydantic import BaseModel, EmailStr, Field, field_validator
+from pydantic import AfterValidator, BaseModel, EmailStr, Field, field_validator
 
 from app.engine.constants import MAX_EDGES, MAX_NODES, NODE_TYPES
 
@@ -16,6 +17,25 @@ NodeType = Literal[
     "save_data",
     "response",
 ]
+
+
+def _no_nul(value: str) -> str:
+    if "\x00" in value:
+        raise ValueError("Text cannot contain NUL characters")
+    return value
+
+
+def _storable(value: dict[str, Any]) -> dict[str, Any]:
+    """Python parses NaN, Infinity, and lone surrogates. PostgreSQL JSON and UTF-8 do not accept them."""
+    try:
+        json.dumps(value, allow_nan=False, ensure_ascii=False).encode("utf-8")
+    except ValueError as exc:
+        raise ValueError("Value must be standard JSON") from exc
+    return value
+
+
+Text = Annotated[str, AfterValidator(_no_nul)]
+JsonObject = Annotated[dict[str, Any], AfterValidator(_storable)]
 
 
 class RegisterRequest(BaseModel):
@@ -53,8 +73,8 @@ class AuthResponse(BaseModel):
 class NodeInput(BaseModel):
     id: str = Field(min_length=36, max_length=36)
     type: NodeType
-    name: str = Field(min_length=1, max_length=80)
-    config: dict[str, Any] = Field(default_factory=dict)
+    name: Text = Field(min_length=1, max_length=80)
+    config: JsonObject = Field(default_factory=dict)
     position_x: float = 0
     position_y: float = 0
 
@@ -94,8 +114,8 @@ class EdgeInput(BaseModel):
 
 
 class WorkflowCreate(BaseModel):
-    name: str = Field(min_length=1, max_length=120)
-    description: str = Field(default="", max_length=500)
+    name: Text = Field(min_length=1, max_length=120)
+    description: Text = Field(default="", max_length=500)
 
     @field_validator("name", "description")
     @classmethod
@@ -107,8 +127,8 @@ class WorkflowCreate(BaseModel):
 
 
 class WorkflowUpdate(BaseModel):
-    name: str | None = Field(default=None, min_length=1, max_length=120)
-    description: str | None = Field(default=None, max_length=500)
+    name: Text | None = Field(default=None, min_length=1, max_length=120)
+    description: Text | None = Field(default=None, max_length=500)
     nodes: list[NodeInput] | None = None
     edges: list[EdgeInput] | None = None
 
@@ -159,13 +179,11 @@ class WorkflowDetail(WorkflowSummary):
 
 
 class ExecuteRequest(BaseModel):
-    input: dict[str, Any] = Field(default_factory=dict)
+    input: JsonObject = Field(default_factory=dict)
 
     @field_validator("input")
     @classmethod
     def limit_size(cls, value: dict[str, Any]) -> dict[str, Any]:
-        import json
-
         if len(json.dumps(value)) > 256_000:
             raise ValueError("Input is too large")
         return value
