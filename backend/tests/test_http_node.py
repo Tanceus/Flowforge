@@ -1,12 +1,14 @@
 """HTTP node safety and failure behavior."""
 
 import socket
+import threading
 import uuid
+from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 
 import httpx
 import pytest
 
-from app.engine.nodes import NodeError, assert_safe_url
+from app.engine.nodes import NodeError, _http_request, assert_safe_url
 from tests.conftest import auth
 from tests.test_engine import _run, _save
 from tests.test_workflows import _node
@@ -131,6 +133,42 @@ def test_http_blocks_private_ip():
 def test_http_blocks_metadata_address():
     with pytest.raises(NodeError, match="blocked"):
         assert_safe_url("http://169.254.169.254/latest/meta-data")
+
+
+@pytest.mark.parametrize("address", ["100.64.0.1", "100.100.100.200", "100.127.255.254"])
+def test_http_blocks_shared_address_space(address):
+    with pytest.raises(NodeError, match="blocked"):
+        assert_safe_url(f"http://{address}/")
+
+
+def test_http_allows_public_addresses():
+    assert_safe_url("http://93.184.216.34/")
+    assert_safe_url("http://100.128.0.1/")
+
+
+def test_http_ignores_proxy_environment_variables(monkeypatch):
+    # A proxy would resolve the host itself, so our address check would mean nothing.
+    seen = []
+
+    class Proxy(BaseHTTPRequestHandler):
+        def do_GET(self):
+            seen.append(self.path)
+            self.send_response(200)
+            self.end_headers()
+
+        def log_message(self, *_args):
+            pass
+
+    server = ThreadingHTTPServer(("127.0.0.1", 0), Proxy)
+    threading.Thread(target=server.serve_forever, daemon=True).start()
+    monkeypatch.setenv("HTTP_PROXY", f"http://127.0.0.1:{server.server_port}")
+    monkeypatch.setattr("app.engine.nodes.assert_safe_url", lambda _url: None)
+    try:
+        with pytest.raises(NodeError):
+            _http_request({"url": "http://flowforge.invalid/", "timeout_seconds": 5}, {})
+    finally:
+        server.shutdown()
+    assert seen == []
 
 
 def test_http_blocks_private_dns(monkeypatch):

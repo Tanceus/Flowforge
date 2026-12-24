@@ -199,7 +199,7 @@ def _http_request(config: dict, data: dict) -> dict:
         raise NodeError("HTTP body is too large")
 
     try:
-        with httpx.Client(timeout=timeout, follow_redirects=False) as client:
+        with httpx.Client(timeout=timeout, follow_redirects=False, trust_env=False) as client:
             with client.stream(method, raw_url, headers=headers, json=body) as response:
                 chunks = []
                 total = 0
@@ -256,8 +256,10 @@ def assert_safe_url(url: str) -> None:
 
 
 def _blocked_ip(address: ipaddress.IPv4Address | ipaddress.IPv6Address) -> bool:
+    # is_global is False for 100.64.0.0/10 (carrier NAT, some cloud metadata), which is_private misses.
     return (
-        address.is_private
+        not address.is_global
+        or address.is_private
         or address.is_loopback
         or address.is_link_local
         or address.is_reserved
