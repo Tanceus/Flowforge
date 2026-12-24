@@ -163,3 +163,31 @@ def linear_pair():
     nodes = [_node(webhook, "webhook", "Webhook"), _node(response_node, "response", "Response", y=200)]
     edges = [{"source_node_id": webhook, "target_node_id": response_node, "source_handle": ""}]
     return webhook, response_node, nodes, edges
+
+
+def _webhook_to_response():
+    webhook, response = str(uuid.uuid4()), str(uuid.uuid4())
+    nodes = [_node(webhook, "webhook", "Webhook"), _node(response, "response", "Response")]
+    return nodes, [{"source_node_id": webhook, "target_node_id": response, "source_handle": ""}]
+
+
+def test_update_rejects_a_duplicate_connection(client, user_a):
+    workflow = client.post("/workflows", headers=auth(user_a), json={"name": "Flow"}).json()
+    nodes, edges = _webhook_to_response()
+    response = client.put(f"/workflows/{workflow['id']}", headers=auth(user_a), json={"nodes": nodes, "edges": edges * 2})
+    assert response.status_code == 400
+    assert response.json()["detail"] == "Duplicate connection"
+
+
+def test_update_rejects_node_ids_from_another_workflow(client, user_a, user_b):
+    nodes, edges = _webhook_to_response()
+    first = client.post("/workflows", headers=auth(user_a), json={"name": "First"}).json()
+    second = client.post("/workflows", headers=auth(user_b), json={"name": "Second"}).json()
+    graph = {"nodes": nodes, "edges": edges}
+    assert client.put(f"/workflows/{first['id']}", headers=auth(user_a), json=graph).status_code == 200
+    response = client.put(f"/workflows/{second['id']}", headers=auth(user_b), json={"name": "Changed", **graph})
+    assert response.status_code == 409
+    # The failed save changed neither workflow.
+    unchanged = client.get(f"/workflows/{second['id']}", headers=auth(user_b)).json()
+    assert (unchanged["name"], unchanged["nodes"]) == ("Second", [])
+    assert len(client.get(f"/workflows/{first['id']}", headers=auth(user_a)).json()["nodes"]) == 2

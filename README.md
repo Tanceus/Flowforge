@@ -68,7 +68,7 @@ One FastAPI process serves the API. Each execution starts a daemon thread. The t
 
 The walk stops at 100 node steps. Graphs are limited to 50 nodes and 100 edges. There is no user-supplied Python execution.
 
-A saved draft can be incomplete. Structural problems, such as a cycle or a missing Webhook, are recorded as a failed execution when you run it.
+A saved draft can be incomplete. A cycle or a missing Webhook is recorded as a failed execution when you run it. Self-loops, duplicate connections, and connections to unknown nodes are rejected on save.
 
 ## Node types
 
@@ -233,7 +233,7 @@ The Compose `JWT_SECRET` and database password are local defaults from `.env.exa
 
 ## Testing
 
-`python -m pytest` from `backend/` collects 100 tests:
+`python -m pytest` from `backend/` collects 102 tests:
 
 - registration, login, JWT rejection, expired tokens
 - workflow create, read, update, delete
