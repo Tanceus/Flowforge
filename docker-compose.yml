@@ -30,7 +30,8 @@ services:
     environment:
       DATABASE_URL: postgresql+psycopg://flowforge:flowforge@postgres:5432/flowforge
       REDIS_URL: redis://redis:6379/0
-      JWT_SECRET: dev-only-change-me
+      APP_ENV: ${APP_ENV:-development}
+      JWT_SECRET: ${JWT_SECRET:-dev-only-change-me}
       JWT_EXPIRE_MINUTES: 1440
       CORS_ORIGINS: http://localhost:5173,http://localhost:18080
       SYNC_EXECUTION: "0"

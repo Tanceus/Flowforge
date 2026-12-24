@@ -229,11 +229,11 @@ docker compose down
 
 `docker compose down -v` also deletes the Postgres volume.
 
-The Compose `JWT_SECRET` and database password are local defaults from `.env.example`. Change them before using this anywhere other than your machine.
+The Compose `JWT_SECRET` and database password are local defaults from `.env.example`. Change them before using this anywhere other than your machine. The API refuses to start with the example `JWT_SECRET` unless `APP_ENV=development`, which Compose and `.env.example` set for local use.
 
 ## Testing
 
-`python -m pytest` from `backend/` collects 115 tests:
+`python -m pytest` from `backend/` collects 120 tests:
 
 - registration, login, JWT rejection, expired tokens
 - workflow create, read, update, delete

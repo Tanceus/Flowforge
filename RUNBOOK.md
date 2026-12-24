@@ -49,6 +49,7 @@ Values:
 ```
 DATABASE_URL=postgresql+psycopg://flowforge:flowforge@localhost:5433/flowforge
 REDIS_URL=redis://localhost:6380/0
+APP_ENV=development
 JWT_SECRET=dev-only-change-me
 JWT_EXPIRE_MINUTES=1440
 CORS_ORIGINS=http://localhost:5173,http://localhost:18080
@@ -128,11 +129,12 @@ From `backend/`:
 python -m pytest
 ```
 
-Verified: 115 tests passed.
+Verified: 120 tests passed.
 
 ```
 tests/test_auth.py: 15
 tests/test_body_limit.py: 4
+tests/test_config.py: 5
 tests/test_engine.py: 27
 tests/test_executions.py: 16
 tests/test_failure_recording.py: 5
@@ -230,7 +232,7 @@ Nothing in this repository deploys to a cloud account. `docker compose up --buil
 
 Before any machine other than your own:
 
-- replace `JWT_SECRET`
+- replace `JWT_SECRET` and set `APP_ENV=production`. The API then refuses to start with the example secret.
 - replace `POSTGRES_PASSWORD` and `DATABASE_URL`
 - do not put production credentials in HTTP node headers
 
