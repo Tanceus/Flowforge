@@ -153,7 +153,7 @@ Indexes cover user and workflow lookups, edge sources, and execution history ord
 
 Interactive docs are at `http://localhost:8001/docs` when the stack is running with the ports in `docker-compose.yml`.
 
-Another user's workflow returns 404, so the API does not reveal that the id exists.
+Another user's workflow returns 404, so the API does not reveal that the id exists. The webhook returns the same 401 for an unknown id and a wrong token.
 
 ## Screens
 
@@ -233,7 +233,7 @@ The Compose `JWT_SECRET` and database password are local defaults from `.env.exa
 
 ## Testing
 
-`python -m pytest` from `backend/` collects 99 tests:
+`python -m pytest` from `backend/` collects 100 tests:
 
 - registration, login, JWT rejection, expired tokens
 - workflow create, read, update, delete

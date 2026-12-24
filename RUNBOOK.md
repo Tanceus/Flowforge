@@ -128,13 +128,13 @@ From `backend/`:
 python -m pytest
 ```
 
-Verified: 99 tests passed.
+Verified: 100 tests passed.
 
 ```
 tests/test_auth.py: 13
 tests/test_body_limit.py: 4
 tests/test_engine.py: 27
-tests/test_executions.py: 15
+tests/test_executions.py: 16
 tests/test_failure_recording.py: 5
 tests/test_http_node.py: 20
 tests/test_workflows.py: 15

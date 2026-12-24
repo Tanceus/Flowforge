@@ -97,9 +97,23 @@ def test_webhook_rejects_a_bad_secret(client, user_a):
     assert response.status_code == 401
 
 
-def test_webhook_missing_workflow(client):
-    response = client.post(f"/webhooks/{uuid.uuid4()}", json={"input": {}})
-    assert response.status_code == 404
+def test_webhook_answers_the_same_for_a_missing_workflow_and_a_bad_token(client, user_a):
+    workflow = _save(client, user_a, _paid_graph())
+    headers = {"X-Webhook-Token": "nope"}
+    existing = client.post(f"/webhooks/{workflow['id']}", headers=headers, json={"input": {}})
+    missing = client.post(f"/webhooks/{uuid.uuid4()}", headers=headers, json={"input": {}})
+    assert existing.status_code == missing.status_code == 401
+    assert existing.json() == missing.json()
+
+
+def test_webhook_rejects_a_non_ascii_token(client, user_a):
+    workflow = _save(client, user_a, _paid_graph())
+    response = client.post(
+        f"/webhooks/{workflow['id']}",
+        headers={"X-Webhook-Token": "caf\u00e9".encode("latin-1")},
+        json={"input": {}},
+    )
+    assert response.status_code == 401
 
 
 def test_health(client):
