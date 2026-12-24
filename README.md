@@ -310,7 +310,7 @@ python -m pytest
 
 The suite uses a temporary SQLite file, with foreign keys and WAL enabled, and fakeredis. It does not need Docker. It has been run with Python 3.13 on Windows. The Docker image uses Python 3.12.
 
-There are no frontend tests. `npm run build` from `frontend/` checks that the UI compiles, and the main screens have been checked by hand in a browser against the Compose stack.
+`npm test` from `frontend/` runs 5 tests of the API client's handling of rejected tokens. The screens have no automated tests. `npm run build` checks that they compile, and the main ones have been checked by hand in a browser against the Compose stack.
 
 ## Trade-offs
 
@@ -336,13 +336,13 @@ Security:
 - The DNS lookup itself is not covered by the HTTP node's time limit.
 - Webhook tokens are stored in plaintext so the editor can show them again.
 - The browser keeps the JWT in `localStorage`, so a script injected into the page could read it.
-- There are no rate limits, refresh tokens, or password resets.
+- There are no rate limits, refresh tokens, or password resets. When the token expires, loading a page goes to login. Saving shows an error and keeps the unsaved graph open.
 
 Project:
 
 - There is no migration tool, CI workflow, or deployment target.
-- The checked setup is Docker Compose. The Vite development server has not been verified.
-- With an expired token, the dashboard shows an error instead of returning to the login page.
+- Docker Compose is the main checked setup. The Vite development server has had only a short manual check.
+- After an expired session, signing in opens the dashboard, not the page you were on.
 
 Possible next steps are a worker that pulls runs from a Redis list, Alembic migrations, hashed webhook tokens that are shown once, IP pinning after the DNS check, and joins that wait for every parent.
 

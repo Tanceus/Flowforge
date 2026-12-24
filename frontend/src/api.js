@@ -17,6 +17,12 @@ export function currentUser() {
   return raw ? JSON.parse(raw) : null;
 }
 
+let sessionExpired = () => {};
+
+export function onSessionExpired(handler) {
+  sessionExpired = handler;
+}
+
 export async function api(path, options = {}) {
   const headers = { ...(options.headers || {}) };
   if (options.body) {
@@ -34,6 +40,18 @@ export async function api(path, options = {}) {
       data = JSON.parse(text);
     } catch {
       data = { detail: text };
+    }
+  }
+  if (response.status === 401 && !path.startsWith("/auth/")) {
+    // Leaving the page would lose unsaved edits, so only a failed load does it.
+    // The token is read on every request, so signing in from another tab is enough to retry.
+    if ((options.method || "GET") !== "GET") {
+      throw new Error("Your session has expired. Sign in from another tab, then try again here.");
+    }
+    // Another request may have handled this already, or the user may have signed in again.
+    if (getToken() === token) {
+      clearSession();
+      sessionExpired();
     }
   }
   if (!response.ok) {
