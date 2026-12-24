@@ -1,6 +1,6 @@
 # FlowForge runbook
 
-Commands below were run from this repository on Windows PowerShell with Python 3.13, Node 22, and Docker 29. Host ports in `docker-compose.yml` are 18080, 8001, 5433, and 6380 because 8080, 8000, 5432, and 6379 were already taken on that machine.
+Except where noted, the commands below were run from this repository on Windows PowerShell with Python 3.13, Node 22, and Docker 29. Host ports in `docker-compose.yml` are 18080, 8001, 5433, and 6380 because 8080, 8000, 5432, and 6379 were already taken on that machine.
 
 ## Prerequisites
 
@@ -82,7 +82,7 @@ UI, from `frontend/`. The Vite proxy targets port 8000, which matches the comman
 npm run dev
 ```
 
-Open `http://localhost:5173`. The browser pass used the Docker frontend at `http://localhost:18080` instead of the Vite dev server.
+Open `http://localhost:5173`. The Vite dev server was not checked. The browser pass used the Docker frontend at `http://localhost:18080` instead of the Vite dev server.
 
 ## Docker commands
 
@@ -244,7 +244,8 @@ docker-compose.yml
 .env.example
 README.md
 RUNBOOK.md
-PROJECT_STATUS.md
+LICENSE
+docs/
 backend/
   Dockerfile
   requirements.txt
@@ -264,16 +265,3 @@ frontend/
   src/pages/Dashboard.jsx
   src/pages/ExecutionDetail.jsx
 ```
-
-## Five-minute interview demo
-
-1. Open `http://localhost:18080` and register.
-2. Create a workflow named `Paid orders`.
-3. Click **Load example**. The graph is Webhook → Condition → Transform → Save Data → Response, with a false branch to Rejected.
-4. Click the Condition node and show `status equals paid`.
-5. Click **Run** and keep the default JSON. The detail page should show `success` and output `{"status":"paid","total":42,"tier":"priority"}`.
-6. Open **All runs** to show the history row.
-7. Say how the walk works: one Webhook, condition chooses one handle, each node is a row in `node_executions`, Postgres is the record, Redis only caches the graph and the current step.
-8. For failure, add an HTTP Request node aimed at `http://127.0.0.1/secret` and run it. The execution is `failed` and the error is `URL resolves to a blocked address`. The Response node after it does not run.
-
-This browser path was verified: register, create, load example, save, run, and read the success timeline.

@@ -40,7 +40,7 @@ if status == 409:
     print("login", status)
 token = auth["access_token"]
 
-status, workflow = call("POST", "/workflows", {"name": "Paid orders", "description": "Interview demo"}, token)
+status, workflow = call("POST", "/workflows", {"name": "Paid orders", "description": "Example workflow"}, token)
 print("create", status)
 ids = {key: str(uuid.uuid4()) for key in ["w", "c", "t", "s", "a", "r"]}
 nodes = [
