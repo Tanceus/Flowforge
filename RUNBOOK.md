@@ -148,7 +148,8 @@ To run the same tests on PostgreSQL, start a separate throwaway server, from `ba
 
 ```powershell
 docker run -d --rm --name flowforge-test-db -e POSTGRES_USER=flowforge -e POSTGRES_PASSWORD=flowforge -e POSTGRES_DB=flowforge_test -p 127.0.0.1:55432:5432 postgres:16-alpine
-$env:TEST_DATABASE_URL = "postgresql+psycopg://flowforge:flowforge@localhost:55432/flowforge_test"
+do { Start-Sleep 1; docker exec flowforge-test-db pg_isready -q -h localhost -U flowforge } until ($LASTEXITCODE -eq 0)
+$env:TEST_DATABASE_URL = "postgresql+psycopg://flowforge:flowforge@127.0.0.1:55432/flowforge_test"
 python -m pytest
 Remove-Item Env:TEST_DATABASE_URL
 docker stop flowforge-test-db
