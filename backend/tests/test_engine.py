@@ -6,6 +6,7 @@ import pytest
 from sqlalchemy import select
 
 from app.database import SessionLocal
+from app.engine import executor
 from app.engine.constants import MAX_STEPS
 from app.engine.executor import execute_in_session, load_graph
 from app.engine.validate import GraphError, validate_graph
@@ -282,6 +283,39 @@ def test_execution_uses_redis_cache_until_update(client, user_a):
         assert any(item["name"] == "Renamed" for item in refreshed["nodes"])
     finally:
         db.close()
+
+
+@pytest.mark.parametrize("lost", ["save during load", "failed delete"])
+def test_stale_cache_is_not_used_after_a_save(client, user_a, monkeypatch, lost):
+    workflow = _save(client, user_a, _paid_graph())
+    for node in workflow["nodes"]:
+        node["name"] = "New"
+
+    def save():
+        body = {"nodes": workflow["nodes"], "edges": workflow["edges"]}
+        assert client.put(f"/workflows/{workflow['id']}", headers=auth(user_a), json=body).status_code == 200
+
+    def load():
+        with SessionLocal() as db:
+            return {node["name"] for node in load_graph(db, workflow["id"])["nodes"]}
+
+    if lost == "save during load":
+        # The save commits and clears the key after the engine read the old rows, but before it caches them.
+        real = executor.cache_workflow
+
+        def save_then_cache(*args):
+            save()
+            real(*args)
+
+        with monkeypatch.context() as patch:
+            patch.setattr(executor, "cache_workflow", save_then_cache)
+            load()
+    else:
+        load()
+        with monkeypatch.context() as patch:
+            patch.setattr("app.services.workflows.invalidate_workflow", lambda _id: None)
+            save()
+    assert load() == {"New"}
 
 
 def test_worker_entrypoint_runs_outside_the_request_session(user_a):

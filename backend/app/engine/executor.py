@@ -22,7 +22,10 @@ logger = logging.getLogger(__name__)
 
 
 def load_graph(db: Session, workflow_id: str) -> dict:
-    cached = get_cached_workflow(workflow_id)
+    # Read before the graph. If a save lands in between, the entry carries the old version and is ignored.
+    updated_at = db.scalar(select(Workflow.updated_at).where(Workflow.id == workflow_id))
+    version = updated_at.isoformat() if updated_at else ""
+    cached = get_cached_workflow(workflow_id, version)
     if cached is not None:
         return cached
     nodes = db.scalars(select(WorkflowNode).where(WorkflowNode.workflow_id == workflow_id)).all()
@@ -49,7 +52,7 @@ def load_graph(db: Session, workflow_id: str) -> dict:
             for edge in edges
         ],
     }
-    cache_workflow(workflow_id, graph)
+    cache_workflow(workflow_id, version, graph)
     return graph
 
 

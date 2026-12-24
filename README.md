@@ -233,7 +233,7 @@ The Compose `JWT_SECRET` and database password are local defaults from `.env.exa
 
 ## Testing
 
-`python -m pytest` from `backend/` collects 120 tests:
+`python -m pytest` from `backend/` collects 122 tests:
 
 - registration, login, JWT rejection, expired tokens
 - workflow create, read, update, delete
@@ -290,7 +290,7 @@ The same graph is what **Load example** builds in the editor. `backend/scripts/v
 
 - One process, not microservices. The thread-per-run model is enough to show that the request returns before the walk finishes.
 - Celery is not used. The worker is a daemon thread and a function you can read in `app/engine/executor.py`.
-- Redis is not on the read path for the editor. The editor reads PostgreSQL. The engine caches the graph for 60 seconds and deletes that key on save or delete.
+- Redis is not on the read path for the editor. The editor reads PostgreSQL. The engine caches the graph for 60 seconds and deletes that key on save or delete. Each entry also stores the workflow's `updated_at`, and a run ignores an entry that does not match PostgreSQL.
 - Graph validation runs at execution time, so a half-built canvas can still be saved.
 - `saved_records` exists because Save Data needs a table of its own. The other execution tables already store every node's output.
 - Tests use SQLite so `pytest` does not require Docker. The SQL stays portable: string ids, JSON, and standard foreign keys.

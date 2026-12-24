@@ -40,8 +40,8 @@ def _quietly(action):
         return None
 
 
-def cache_workflow(workflow_id: str, graph: dict) -> None:
-    payload = json.dumps(graph)
+def cache_workflow(workflow_id: str, version: str, graph: dict) -> None:
+    payload = json.dumps({"version": version, "graph": graph})
 
     def write():
         get_redis().setex(f"workflow:{workflow_id}", WORKFLOW_TTL_SECONDS, payload)
@@ -49,10 +49,13 @@ def cache_workflow(workflow_id: str, graph: dict) -> None:
     _quietly(write)
 
 
-def get_cached_workflow(workflow_id: str) -> dict | None:
+def get_cached_workflow(workflow_id: str, version: str) -> dict | None:
+    """Return the cached graph only if it was read at this version of the workflow."""
+
     def read():
         raw = get_redis().get(f"workflow:{workflow_id}")
-        return json.loads(raw) if raw else None
+        entry = json.loads(raw) if raw else {}
+        return entry.get("graph") if entry.get("version") == version else None
 
     return _quietly(read)
 
