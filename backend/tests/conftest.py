@@ -1,7 +1,8 @@
 """Test setup.
 
 Tests use a temporary SQLite file and fakeredis so the suite does not need
-Docker. The application itself runs on PostgreSQL and Redis.
+Docker. Set TEST_DATABASE_URL to run the same tests on PostgreSQL, which is
+what the application uses. CI does both.
 """
 
 import os
@@ -9,7 +10,8 @@ import tempfile
 from pathlib import Path
 
 _tmp = tempfile.mkdtemp(prefix="flowforge-tests-")
-os.environ["DATABASE_URL"] = "sqlite:///" + (Path(_tmp) / "test.db").as_posix()
+_sqlite_url = "sqlite:///" + (Path(_tmp) / "test.db").as_posix()
+os.environ["DATABASE_URL"] = os.environ.get("TEST_DATABASE_URL") or _sqlite_url
 os.environ["JWT_SECRET"] = "test-secret-not-for-production"
 os.environ["TESTING"] = "1"
 os.environ["SYNC_EXECUTION"] = "1"
@@ -23,6 +25,10 @@ from fastapi.testclient import TestClient
 from app.database import Base, engine
 from app.main import app
 from app.redis_client import set_redis
+
+# Every test drops all tables, so never accept a database that might hold real data.
+if engine.dialect.name != "sqlite" and not (engine.url.database or "").endswith("_test"):
+    raise RuntimeError("TEST_DATABASE_URL must name a database ending in _test")
 
 set_redis(fakeredis.FakeRedis(decode_responses=True))
 

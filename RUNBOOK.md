@@ -144,6 +144,18 @@ tests/test_workflows.py: 17
 
 The suite uses a temporary SQLite database and fakeredis. It does not touch the Compose Postgres volume.
 
+To run the same tests on PostgreSQL, start a separate throwaway server, from `backend/`:
+
+```powershell
+docker run -d --rm --name flowforge-test-db -e POSTGRES_USER=flowforge -e POSTGRES_PASSWORD=flowforge -e POSTGRES_DB=flowforge_test -p 127.0.0.1:55432:5432 postgres:16-alpine
+$env:TEST_DATABASE_URL = "postgresql+psycopg://flowforge:flowforge@localhost:55432/flowforge_test"
+python -m pytest
+Remove-Item Env:TEST_DATABASE_URL
+docker stop flowforge-test-db
+```
+
+Every test drops all tables, so the suite refuses a database whose name does not end in `_test`.
+
 Frontend tests and build, from `frontend/`:
 
 ```powershell

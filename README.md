@@ -308,7 +308,7 @@ python -m pytest
 - saved edge order, and adding its column to an existing database
 - Redis graph cache invalidation and execution state
 
-The suite uses a temporary SQLite file, with foreign keys and WAL enabled, and fakeredis. It does not need Docker. CI runs it with Python 3.12, the version in the Docker image.
+By default the suite uses a temporary SQLite file, with foreign keys and WAL enabled, and fakeredis. It does not need Docker. CI runs it with Python 3.12, the version in the Docker image, once on SQLite and once on PostgreSQL 16. To use PostgreSQL yourself, see [RUNBOOK.md](RUNBOOK.md).
 
 `npm test` from `frontend/` runs 5 tests of the API client's handling of rejected tokens. The screens have no automated tests. `npm run build` checks that they compile, and the main ones have been checked by hand in a browser against the Compose stack.
 
@@ -319,7 +319,7 @@ The suite uses a temporary SQLite file, with foreign keys and WAL enabled, and f
 - Redis is not on the read path for the editor. The editor reads PostgreSQL. The engine caches the graph for 60 seconds and deletes that key on save or delete. Each entry also stores the workflow's `updated_at`, and a run ignores an entry that does not match PostgreSQL.
 - Graph validation runs at execution time, so a half-built canvas can still be saved.
 - `saved_records` exists because Save Data needs a table of its own. The other execution tables already store every node's output.
-- Tests use SQLite so `pytest` does not require Docker. The SQL stays portable: string ids, JSON, and standard foreign keys.
+- Tests use SQLite by default so `pytest` does not require Docker. CI also runs them on PostgreSQL, because the two databases accept different values and handle failed writes differently. The SQL stays portable: string ids, JSON, and standard foreign keys.
 
 ## Limitations
 
@@ -341,7 +341,7 @@ Security:
 Project:
 
 - There is no migration tool or deployment target.
-- CI runs the tests and builds the images, but it does not start the stack or test against PostgreSQL.
+- CI runs the tests and builds the images, but it does not start the full stack. The tests use fakeredis, not a real Redis.
 - Docker Compose is the main checked setup. The Vite development server has had only a short manual check.
 - After an expired session, signing in opens the dashboard, not the page you were on.
 

@@ -9,6 +9,7 @@ from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 import httpx
 import pytest
 
+from app.database import engine
 from app.engine.nodes import NodeError, _http_request, assert_safe_url
 from tests.conftest import auth
 from tests.test_engine import _run, _save
@@ -55,7 +56,12 @@ class _FakeClient:
 
 @pytest.fixture
 def public_dns(monkeypatch):
+    real_getaddrinfo = socket.getaddrinfo
+
     def fake_getaddrinfo(host, port, *args, **kwargs):
+        # The PostgreSQL driver resolves its host here too, so leave that one alone.
+        if host == engine.url.host:
+            return real_getaddrinfo(host, port, *args, **kwargs)
         return [(socket.AF_INET, socket.SOCK_STREAM, 6, "", ("93.184.216.34", port or 80))]
 
     monkeypatch.setattr(socket, "getaddrinfo", fake_getaddrinfo)
