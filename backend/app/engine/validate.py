@@ -1,7 +1,8 @@
 """Graph checks run before any node executes.
 
-A workflow must be a single tree that starts at exactly one Webhook.
-Condition nodes are the only nodes allowed to branch.
+A workflow must be an acyclic graph that starts at exactly one Webhook.
+Any node except Response may have several outgoing connections. Only a
+Condition chooses between them, using its true and false handles.
 """
 
 from collections import defaultdict

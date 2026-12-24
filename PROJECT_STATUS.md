@@ -23,6 +23,16 @@ Checked on 24 September 2026 on Windows, Python 3.13, Node 22, Docker 29.
 - Browser at `http://localhost:18080`: register, create a workflow, load example, save, run, and read a success timeline for the same paid-order output.
 - `docker compose exec redis redis-cli keys "*"` showed `execution:<id>` keys after those runs. Workflow cache keys expire after 60 seconds.
 
+## Rechecked on 24 December 2026
+
+After a round of fixes, on Python 3.13 (tests) and the Python 3.12 image (Compose):
+
+- Backend suite: 126 passed, with each test file run as its own process.
+- Compose stack with PostgreSQL and Redis: `scripts/verify_stack.py` passed.
+- A PostgreSQL database without `workflow_edges.sort_order` gained the column on restart.
+
+The browser flow was run before these fixes and not repeated after them. The frontend code did not change.
+
 ## What was not run
 
 - `uvicorn` on port 8000. That port was already taken.

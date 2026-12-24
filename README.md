@@ -66,7 +66,7 @@ One FastAPI process serves the API. Each execution starts a daemon thread. The t
 9. Mark the workflow execution `success` or `failed`.
 10. Return the output of the Response node, or the output of the last leaf if the graph has no Response.
 
-The walk stops at 100 node steps. Graphs are limited to 50 nodes and 100 edges. There is no user-supplied Python execution.
+Graphs are limited to 50 nodes and 100 edges. Each node runs at most once, so a run has at most 50 steps. The engine's own ceiling of 100 steps is only a backstop. There is no user-supplied Python execution.
 
 A saved draft can be incomplete. A cycle or a missing Webhook is recorded as a failed execution when you run it. Self-loops, duplicate connections, and connections to unknown nodes are rejected on save.
 
@@ -132,7 +132,7 @@ erDiagram
 
 `node_executions.node_id` is a snapshot string, not a foreign key, so history still makes sense after the graph is edited.
 
-Indexes cover user and workflow lookups, edge sources, and execution history ordered by workflow and start time. Foreign keys use `ON DELETE CASCADE`. Tables are created with SQLAlchemy `create_all` on startup. There is no migration tool. Startup also adds `workflow_edges.sort_order` to a database created before that column existed.
+Indexes cover user and workflow lookups, edge sources, and executions by workflow and start time. The history query sorts by `created_at`, so that last index helps it filter by workflow but not sort. Foreign keys use `ON DELETE CASCADE`. Tables are created with SQLAlchemy `create_all` on startup. There is no migration tool. Startup also adds `workflow_edges.sort_order` to a database created before that column existed.
 
 ## API endpoints
 
@@ -248,6 +248,8 @@ The Compose `JWT_SECRET` and database password are local defaults from `.env.exa
 - SSRF guards for localhost, loopback, private IPs, link-local metadata, and `file://`
 - failed node stops the rest of the graph, and unexpected errors still close the run and node rows
 - execution history and webhook token checks
+- request size limits, input the database cannot store, and the JWT secret check
+- saved edge order, and adding its column to an existing database
 - Redis graph cache invalidation and execution state
 
 The tests run against SQLite with foreign keys and WAL enabled. The Compose verification below ran against PostgreSQL and Redis.
