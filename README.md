@@ -290,7 +290,7 @@ python -m pip install -r requirements.txt
 python -m pytest
 ```
 
-`python -m pytest` from `backend/` collects 126 tests:
+`python -m pytest` from `backend/` collects 129 tests:
 
 - registration, login, JWT rejection, expired tokens
 - workflow create, read, update, delete
@@ -303,6 +303,7 @@ python -m pytest
 - HTTP success, POST body, non-2xx, timeout, response size, redirects
 - SSRF guards for localhost, loopback, private IPs, link-local metadata, and `file://`
 - failed node stops the rest of the graph, and unexpected errors still close the run and node rows
+- runs cut off by a server stop are failed at the next start
 - execution history and webhook token checks
 - request size limits, input the database cannot store, and the JWT secret check
 - saved edge order, and adding its column to an existing database
@@ -326,7 +327,8 @@ By default the suite uses a temporary SQLite file, with foreign keys and WAL ena
 Execution:
 
 - One thread per run, with no queue, no limit on concurrent runs, no retry, and no way to cancel a run.
-- There is no recovery if the process dies mid-run. A row can remain `running`.
+- A run does not survive a backend stop. It stays `pending` or `running` until the backend starts again, and is then marked `failed`. It is not resumed or retried, because an HTTP or Save Data step may already have run.
+- Run only one backend per database. A second one would mark the first one's active runs as failed when it starts.
 - Joins are not merged. If two edges reach the same node, the first visit wins and the node does not run again.
 - A workflow saved before `sort_order` existed keeps an undefined edge order until it is saved again.
 
