@@ -233,7 +233,7 @@ The Compose `JWT_SECRET` and database password are local defaults from `.env.exa
 
 ## Testing
 
-`python -m pytest` from `backend/` collects 95 tests:
+`python -m pytest` from `backend/` collects 99 tests:
 
 - registration, login, JWT rejection, expired tokens
 - workflow create, read, update, delete
@@ -280,7 +280,7 @@ The same graph is what **Load example** builds in the editor. `backend/scripts/v
 - JWTs are HS256. The decoder accepts only that algorithm.
 - Workflow and execution reads check `user_id`. A miss is a 404.
 - Webhook calls must send `X-Webhook-Token`. Comparison uses `secrets.compare_digest`.
-- Request bodies are JSON objects, capped around 256 KB.
+- Request bodies are JSON objects. Every body is capped at 256 KB, and a larger one returns 413.
 - The HTTP node allows only `http` and `https`, blocks localhost and private, shared (100.64.0.0/10), link-local, reserved, and multicast addresses, ignores proxy environment variables, resolves DNS before the request, refuses credentials in the URL, does not follow redirects, limits the whole request after the DNS lookup to at most 10 seconds, and stops reading after 1 MB.
 - Headers named `Host`, `Content-Length`, `Transfer-Encoding`, and `Connection` are dropped.
 - Node configuration is stored in PostgreSQL. Do not put real API keys in HTTP headers. This project has no secrets vault.

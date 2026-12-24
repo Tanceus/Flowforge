@@ -6,6 +6,7 @@ from contextlib import asynccontextmanager
 from fastapi import FastAPI
 from fastapi.middleware.cors import CORSMiddleware
 
+from app.body_limit import BodyLimitMiddleware
 from app.config import settings
 from app.database import init_db
 from app.routers import auth, executions, health, webhooks, workflows
@@ -21,6 +22,8 @@ async def lifespan(_app: FastAPI):
 
 
 app = FastAPI(title="FlowForge", version="1.0.0", lifespan=lifespan)
+# Added first, so CORS wraps it and a browser can read the 413.
+app.add_middleware(BodyLimitMiddleware)
 app.add_middleware(
     CORSMiddleware,
     allow_origins=settings.cors_origin_list,
